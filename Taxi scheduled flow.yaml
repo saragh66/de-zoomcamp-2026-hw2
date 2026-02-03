@@ -1,0 +1,49 @@
+id: taxi-scheduled-flow
+namespace: de.zoomcamp
+
+inputs:
+  - id: taxi
+    type: STRING
+    defaults: yellow
+    description: Taxi type (yellow or green)
+
+variables:
+  base_url: "https://github.com/DataTalksClub/nyc-tlc-data/releases/download"
+  file: "{{inputs.taxi}}_tripdata_{{trigger.date | date('yyyy-MM')}}.csv"
+
+tasks:
+  - id: extract
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{vars.base_url}}/{{inputs.taxi}}/{{vars.file}}"
+    description: Download taxi data file for the triggered month
+
+  - id: process
+    type: io.kestra.plugin.scripts.python.Script
+    containerImage: python:3.11-slim
+    beforeCommands:
+      - pip install pandas
+    script: |
+      import pandas as pd
+      
+      # Read the downloaded CSV file
+      df = pd.read_csv('{{outputs.extract.uri}}')
+      
+      # Print statistics
+      print(f"Processing {{inputs.taxi}} taxi data for {{trigger.date | date('yyyy-MM')}}")
+      print(f"Total rows: {len(df):,}")
+      
+      # Save row count
+      with open('row_count.txt', 'w') as f:
+          f.write(f"{{inputs.taxi}},{{trigger.date | date('yyyy-MM')}},{len(df)}\n")
+
+triggers:
+  - id: monthly_schedule
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 0 1 * *"
+    timezone: America/New_York
+    backfill:
+      start: 2021-01-01T00:00:00Z
+      
+description: |
+  Scheduled ETL pipeline for NYC Taxi data with backfill support
+  Timezone configured to America/New_York for proper scheduling
